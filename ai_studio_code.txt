@@ -1,0 +1,700 @@
+--- START OF FILE index.html ---
+
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Prognostics Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+      body {
+        font-family: 'Roboto', sans-serif;
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.27.0",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/"
+  }
+}
+</script>
+</head>
+  <body class="bg-gray-900 text-white">
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+  </body>
+</html>
+
+--- END OF FILE index.html ---
+
+
+--- START OF FILE index.tsx ---
+
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+
+const rootElement = document.getElementById('root');
+if (!rootElement) {
+  throw new Error("Could not find root element to mount to");
+}
+
+const root = ReactDOM.createRoot(rootElement);
+root.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+
+--- END OF FILE index.tsx ---
+
+
+--- START OF FILE metadata.json ---
+
+{
+  "name": "Prognostics Pro",
+  "description": "Une application de paris sportifs qui utilise l'IA pour fournir des pronostics de match fiables avec une précision revendiquée de 80%."
+}
+
+--- END OF FILE metadata.json ---
+
+
+--- START OF FILE types.ts ---
+
+export interface Team {
+  name: string;
+  logo: string;
+}
+
+export interface Match {
+  id: number;
+  teamA: Team;
+  teamB: Team;
+  league: string;
+  date: string;
+  status: 'upcoming' | 'live' | 'finished';
+  score?: string;
+}
+
+export interface Prediction {
+  vainqueur: string;
+  confiance: string;
+  analyse: string;
+  date: string;
+}
+
+--- END OF FILE types.ts ---
+
+
+--- START OF FILE services/geminiService.ts ---
+
+import { GoogleGenAI, Type } from "@google/genai";
+import { Prediction } from '../types';
+
+interface GeminiPredictionResponse {
+  vainqueur: string;
+  confiance: number;
+  analyse: string;
+}
+
+export const getPrediction = async (teamA: string, teamB: string, league: string): Promise<Prediction> => {
+  if (!process.env.API_KEY) {
+    throw new Error("API key is missing. Please set the API_KEY environment variable.");
+  }
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+
+  const prompt = `En tant qu'analyste sportif expert, analyse le prochain match de ${league} entre ${teamA} et ${teamB}. Prends en compte les statistiques récentes des équipes, les confrontations directes, la forme actuelle des joueurs clés, les blessures éventuelles et toute autre information pertinente. Fournis une prédiction claire sur l'équipe qui a le plus de chances de gagner, une probabilité de confiance en pourcentage, et une courte analyse.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            vainqueur: {
+              type: Type.STRING,
+              description: "Le nom de l'équipe prédite comme vainqueur.",
+            },
+            confiance: {
+              type: Type.NUMBER,
+              description: "Le niveau de confiance de la prédiction, en pourcentage (ex: 85).",
+            },
+            analyse: {
+              type: Type.STRING,
+              description: "Une brève analyse de 2-3 phrases justifiant la prédiction.",
+            },
+          },
+          required: ["vainqueur", "confiance", "analyse"],
+        },
+      },
+    });
+
+    const jsonText = response.text.trim();
+    const predictionData: GeminiPredictionResponse = JSON.parse(jsonText);
+
+    return {
+      ...predictionData,
+      confiance: `${predictionData.confiance}%`,
+      date: new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    };
+  } catch (error) {
+    console.error("Error fetching prediction from Gemini API:", error);
+    throw new Error("Impossible de générer un pronostic. Veuillez réessayer.");
+  }
+};
+
+--- END OF FILE services/geminiService.ts ---
+
+
+--- START OF FILE App.tsx ---
+
+import React, { useState } from 'react';
+import Header from './components/Header';
+import MatchCard from './components/MatchCard';
+import { Match } from './types';
+import SearchBar from './components/SearchBar';
+
+const initialMatches: Match[] = [
+  {
+    id: 1,
+    teamA: { name: "Paris SG", logo: "https://ui-avatars.com/api/?name=PSG&background=0D8ABC&color=fff&bold=true" },
+    teamB: { name: "O. Marseille", logo: "https://ui-avatars.com/api/?name=OM&background=1E90FF&color=fff&bold=true" },
+    league: "Ligue 1 - France",
+    date: "EN DIRECT - 78'",
+    status: 'live',
+    score: '2 - 1'
+  },
+  {
+    id: 2,
+    teamA: { name: "Real Madrid", logo: "https://ui-avatars.com/api/?name=RM&background=FEBE10&color=000&bold=true" },
+    teamB: { name: "FC Barcelona", logo: "https://ui-avatars.com/api/?name=FCB&background=A50044&color=fff&bold=true" },
+    league: "La Liga - Espagne",
+    date: "26 OCT. 2024 - TERMINÉ",
+    status: 'finished',
+    score: '3 - 2'
+  },
+  {
+    id: 3,
+    teamA: { name: "Man United", logo: "https://ui-avatars.com/api/?name=MU&background=DA291C&color=fff&bold=true" },
+    teamB: { name: "Liverpool", logo: "https://ui-avatars.com/api/?name=LFC&background=C8102E&color=fff&bold=true" },
+    league: "Premier League - Angleterre",
+    date: "27 OCT. 2024 - 17:30",
+    status: 'upcoming'
+  },
+   {
+    id: 4,
+    teamA: { name: "Bayern Munich", logo: "https://ui-avatars.com/api/?name=FCB&background=DC052D&color=fff&bold=true" },
+    teamB: { name: "Dortmund", logo: "https://ui-avatars.com/api/?name=BVB&background=FDE100&color=000&bold=true" },
+    league: "Bundesliga - Allemagne",
+    date: "MI-TEMPS",
+    status: 'live',
+    score: '1 - 1'
+  },
+   {
+    id: 5,
+    teamA: { name: "Inter Milan", logo: "https://ui-avatars.com/api/?name=IM&background=010F2C&color=fff&bold=true" },
+    teamB: { name: "Juventus", logo: "https://ui-avatars.com/api/?name=JUV&background=000000&color=fff&bold=true" },
+    league: "Serie A - Italie",
+    date: "28 OCT. 2024 - TERMINÉ",
+    status: 'finished',
+    score: '0 - 0'
+  },
+   {
+    id: 6,
+    teamA: { name: "Ajax", logo: "https://ui-avatars.com/api/?name=AJX&background=D2122E&color=fff&bold=true" },
+    teamB: { name: "Feyenoord", logo: "https://ui-avatars.com/api/?name=FEY&background=008352&color=fff&bold=true" },
+    league: "Eredivisie - Pays-Bas",
+    date: "29 OCT. 2024 - 14:30",
+    status: 'upcoming'
+  }
+];
+
+function App() {
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredMatches = initialMatches.filter(match =>
+    match.teamA.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    match.teamB.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    match.league.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-gray-900 to-black">
+      <Header />
+      <main className="container mx-auto p-4 md:p-8">
+        <SearchBar searchQuery={searchQuery} setSearchQuery={setSearchQuery} />
+        
+        <h2 className="text-xl sm:text-2xl font-bold mb-6 text-center text-gray-300">Matchs du Jour</h2>
+        
+        {filteredMatches.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredMatches.map((match) => (
+              <MatchCard key={match.id} match={match} />
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-10 px-4">
+            <p className="text-gray-400">Aucun match ne correspond à votre recherche.</p>
+          </div>
+        )}
+      </main>
+      <footer className="text-center py-6 px-4 text-gray-500 text-sm">
+        <div className="max-w-3xl mx-auto p-4 mb-6 border border-yellow-600/50 bg-yellow-900/20 rounded-lg text-yellow-200">
+          <h3 className="font-bold text-base text-yellow-400">AVERTISSEMENT</h3>
+          <p className="mt-2">Les paris sportifs comportent des risques : endettement, isolement, dépendance. Nos pronostics ne garantissent pas les gains. Jouez de manière responsable.</p>
+          <a 
+            href="https://www.joueurs-info-service.fr/" 
+            target="_blank" 
+            rel="noopener noreferrer"
+            className="mt-3 inline-block font-semibold text-cyan-400 hover:text-cyan-300 underline transition-colors"
+          >
+            Besoin d'aide ? Cliquez ici.
+          </a>
+        </div>
+        <p>&copy; 2024 Prognostics Pro. Tous droits réservés.</p>
+      </footer>
+    </div>
+  );
+}
+
+export default App;
+
+--- END OF FILE App.tsx ---
+
+
+--- START OF FILE components/Header.tsx ---
+
+import React from 'react';
+import SoccerBallIcon from './icons/SoccerBallIcon';
+
+const Header: React.FC = () => {
+  return (
+    <header className="bg-gray-900/80 backdrop-blur-sm sticky top-0 z-10 py-4 shadow-lg shadow-cyan-500/10">
+      <div className="container mx-auto px-4 flex flex-col sm:flex-row justify-between items-center">
+        <div className="flex items-center gap-3 mb-2 sm:mb-0">
+          <SoccerBallIcon className="w-8 h-8 text-cyan-400" />
+          <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
+            Prognostics Pro
+          </h1>
+        </div>
+        <p className="text-sm md:text-base font-medium text-cyan-400 border-2 border-cyan-400/50 rounded-full px-4 py-1">
+          Fiabilité à 80% garantie par l'IA
+        </p>
+      </div>
+    </header>
+  );
+};
+
+export default Header;
+
+--- END OF FILE components/Header.tsx ---
+
+
+--- START OF FILE components/MatchCard.tsx ---
+
+import React, { useState, useCallback } from 'react';
+import { Match, Prediction } from '../types';
+import { getPrediction } from '../services/geminiService';
+import PredictionDisplay from './PredictionDisplay';
+import LoadingSpinner from './icons/LoadingSpinner';
+import PredictionHistory from './PredictionHistory';
+import ShareIcon from './icons/ShareIcon';
+
+interface MatchCardProps {
+  match: Match;
+}
+
+const MatchCard: React.FC<MatchCardProps> = ({ match }) => {
+  const [prediction, setPrediction] = useState<Prediction | null>(null);
+  const [history, setHistory] = useState<Prediction[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
+
+  const handleGetPrediction = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const result = await getPrediction(match.teamA.name, match.teamB.name, match.league);
+      if (prediction) {
+        setHistory(prev => [prediction, ...prev]);
+        setShowHistory(false);
+      }
+      setPrediction(result);
+    } catch (err) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError("Une erreur inconnue est survenue.");
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [match, prediction]);
+
+  const handleShare = useCallback(async () => {
+    if (!prediction) return;
+
+    const shareText = `Prognostic Pro ⚽\n\nMatch: ${match.teamA.name} vs ${match.teamB.name}\nPrédiction IA: ${prediction.vainqueur} gagne !\nConfiance: ${prediction.confiance}\n\n"${prediction.analyse}"`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Pronostic: ${match.teamA.name} vs ${match.teamB.name}`,
+          text: shareText,
+          url: window.location.href,
+        });
+      } catch (error) {
+        console.error('Error sharing:', error);
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(shareText);
+        setIsCopied(true);
+        setTimeout(() => setIsCopied(false), 2500);
+      } catch (err) {
+        alert("Impossible de copier le texte.");
+      }
+    }
+  }, [prediction, match]);
+
+
+  const ScoreDisplay = () => {
+    switch (match.status) {
+      case 'live':
+        return (
+          <div className="text-center px-2">
+            <div className="text-5xl font-bold text-white tracking-wider">{match.score}</div>
+            <div className="text-xs font-bold text-green-400 animate-pulse mt-1">EN DIRECT</div>
+          </div>
+        );
+      case 'finished':
+        return (
+          <div className="text-center px-2">
+            <div className="text-5xl font-bold text-gray-200 tracking-wider">{match.score}</div>
+            <div className="text-xs font-semibold text-gray-500 mt-1">Terminé</div>
+          </div>
+        );
+      case 'upcoming':
+      default:
+        return <div className="text-2xl font-bold text-gray-500 px-2">VS</div>;
+    }
+  };
+
+  return (
+    <div className="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-xl shadow-lg p-6 flex flex-col justify-between min-h-[350px]">
+      <div>
+        <div className="text-center mb-4">
+            <p className="font-bold text-cyan-400">{match.league}</p>
+            <p className="text-xs text-gray-400">{match.date}</p>
+        </div>
+
+        <div className="flex justify-between items-center text-center">
+            <div className="flex flex-col items-center w-1/3">
+            <img src={match.teamA.logo} alt={match.teamA.name} className="w-16 h-16 rounded-full mb-2 bg-gray-700 object-cover" />
+            <span className="font-semibold text-sm sm:text-base">{match.teamA.name}</span>
+            </div>
+            
+            <ScoreDisplay />
+            
+            <div className="flex flex-col items-center w-1/3">
+            <img src={match.teamB.logo} alt={match.teamB.name} className="w-16 h-16 rounded-full mb-2 bg-gray-700 object-cover" />
+            <span className="font-semibold text-sm sm:text-base">{match.teamB.name}</span>
+            </div>
+        </div>
+      </div>
+
+      <div className="mt-6">
+        {isLoading ? (
+          <div className="flex justify-center items-center h-12">
+            <LoadingSpinner className="w-8 h-8 text-cyan-400" />
+          </div>
+        ) : (
+          <button
+            onClick={handleGetPrediction}
+            className="w-full bg-cyan-500 text-gray-900 font-bold py-3 px-4 rounded-lg hover:bg-cyan-400 transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-cyan-300 disabled:bg-gray-600 disabled:cursor-not-allowed"
+            disabled={match.status === 'finished'}
+          >
+            {match.status === 'finished' ? 'Match Terminé' : (prediction ? 'Actualiser le Pronostic' : 'Obtenir le Pronostic IA')}
+          </button>
+        )}
+
+        {error && (
+          <div className="text-center mt-3 p-3 bg-red-900/50 border border-red-700 rounded-lg">
+            <p className="text-red-300 text-sm">{error}</p>
+             <button
+                onClick={handleGetPrediction}
+                className="mt-2 text-xs text-white underline"
+            >
+                Réessayer
+            </button>
+          </div>
+        )}
+        
+        {prediction && <PredictionDisplay prediction={prediction} />}
+        
+        {prediction && (
+            <div className="flex justify-between items-center mt-4">
+                <div>
+                    {history.length > 0 && (
+                        <button 
+                            onClick={() => setShowHistory(!showHistory)}
+                            className="text-sm text-cyan-400 hover:underline"
+                        >
+                            {showHistory ? "Cacher l'historique" : `Afficher l'historique (${history.length})`}
+                        </button>
+                    )}
+                </div>
+                
+                <div>
+                    <button 
+                        onClick={handleShare} 
+                        className="flex items-center gap-2 text-sm px-3 py-1 rounded-md bg-gray-700/50 hover:bg-gray-700 text-gray-300 hover:text-white transition-colors disabled:opacity-70"
+                        aria-label="Partager le pronostic"
+                        disabled={isCopied}
+                    >
+                        <ShareIcon className="w-4 h-4" />
+                        <span>{isCopied ? 'Copié !' : 'Partager'}</span>
+                    </button>
+                </div>
+            </div>
+        )}
+
+        {showHistory && <PredictionHistory predictions={history} />}
+      </div>
+    </div>
+  );
+};
+
+export default MatchCard;
+
+--- END OF FILE components/MatchCard.tsx ---
+
+
+--- START OF FILE components/PredictionDisplay.tsx ---
+
+import React from 'react';
+import { Prediction } from '../types';
+
+interface PredictionDisplayProps {
+  prediction: Prediction;
+}
+
+const PredictionDisplay: React.FC<PredictionDisplayProps> = ({ prediction }) => {
+  return (
+    <div className="mt-4 p-4 bg-gray-800 rounded-lg border border-gray-700 animate-fade-in">
+      <h4 className="text-lg font-bold text-center mb-1 text-cyan-400">Pronostic de l'IA</h4>
+      <p className="text-xs text-center text-gray-500 mb-3">Généré le {prediction.date}</p>
+      <div className="text-center mb-4">
+        <p className="text-sm text-gray-400">Vainqueur Prédit</p>
+        <p className="text-2xl font-bold text-white">{prediction.vainqueur}</p>
+      </div>
+      <div className="flex justify-around items-center mb-4">
+        <div className="text-center">
+          <p className="text-sm text-gray-400">Confiance</p>
+          <p className="text-3xl font-bold text-green-400">{prediction.confiance}</p>
+        </div>
+      </div>
+       <div className="text-left">
+        <p className="text-sm text-gray-400 mb-1">Analyse</p>
+        <p className="text-gray-300 text-sm leading-relaxed">{prediction.analyse}</p>
+      </div>
+    </div>
+  );
+};
+
+export default PredictionDisplay;
+
+--- END OF FILE components/PredictionDisplay.tsx ---
+
+
+--- START OF FILE components/PredictionHistory.tsx ---
+
+import React from 'react';
+import { Prediction } from '../types';
+
+interface PredictionHistoryProps {
+  predictions: Prediction[];
+}
+
+const PredictionHistory: React.FC<PredictionHistoryProps> = ({ predictions }) => {
+  if (predictions.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="mt-4 p-4 bg-gray-900/50 rounded-lg border border-gray-700 animate-fade-in">
+      <h4 className="text-md font-bold text-center mb-3 text-gray-400">Historique des Pronostics</h4>
+      <ul className="space-y-3 max-h-40 overflow-y-auto">
+        {predictions.map((p, index) => (
+          <li key={index} className="p-3 bg-gray-800 rounded-md text-sm">
+            <div className="flex justify-between items-center text-gray-400 text-xs mb-1">
+              <span>Pronostic du {p.date}</span>
+              <span className="font-bold text-green-500">{p.confiance}</span>
+            </div>
+            <p className="text-white">
+              Vainqueur prédit : <span className="font-semibold">{p.vainqueur}</span>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+export default PredictionHistory;
+
+--- END OF FILE components/PredictionHistory.tsx ---
+
+
+--- START OF FILE components/SearchBar.tsx ---
+
+import React from 'react';
+import SearchIcon from './icons/SearchIcon';
+
+interface SearchBarProps {
+  searchQuery: string;
+  setSearchQuery: (query: string) => void;
+}
+
+const SearchBar: React.FC<SearchBarProps> = ({ searchQuery, setSearchQuery }) => {
+  return (
+    <div className="relative mb-8 max-w-lg mx-auto">
+      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+        <SearchIcon className="h-5 w-5 text-gray-400" />
+      </div>
+      <input
+        type="text"
+        placeholder="Rechercher une équipe ou une ligue..."
+        value={searchQuery}
+        onChange={(e) => setSearchQuery(e.target.value)}
+        className="w-full pl-12 pr-4 py-3 bg-gray-800 border border-gray-700 rounded-full text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 transition-colors"
+        aria-label="Rechercher un match"
+      />
+    </div>
+  );
+};
+
+export default SearchBar;
+
+--- END OF FILE components/SearchBar.tsx ---
+
+
+--- START OF FILE components/icons/LoadingSpinner.tsx ---
+
+import React from 'react';
+
+const LoadingSpinner: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg
+    className={`animate-spin ${className}`}
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+  >
+    <circle
+      className="opacity-25"
+      cx="12"
+      cy="12"
+      r="10"
+      stroke="currentColor"
+      strokeWidth="4"
+    ></circle>
+    <path
+      className="opacity-75"
+      fill="currentColor"
+      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+    ></path>
+  </svg>
+);
+
+export default LoadingSpinner;
+
+--- END OF FILE components/icons/LoadingSpinner.tsx ---
+
+
+--- START OF FILE components/icons/SearchIcon.tsx ---
+
+import React from 'react';
+
+const SearchIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    {...props}
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+    />
+  </svg>
+);
+
+export default SearchIcon;
+
+--- END OF FILE components/icons/SearchIcon.tsx ---
+
+
+--- START OF FILE components/icons/ShareIcon.tsx ---
+
+import React from 'react';
+
+const ShareIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    {...props}
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"
+    />
+  </svg>
+);
+
+export default ShareIcon;
+
+--- END OF FILE components/icons/ShareIcon.tsx ---
+
+
+--- START OF FILE components/icons/SoccerBallIcon.tsx ---
+
+import React from 'react';
+
+const SoccerBallIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    {...props}
+  >
+    <path
+      fillRule="evenodd"
+      d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25zm-2.625 6c-.54 0-.975.435-.975.975v.024a1.875 1.875 0 011.603 1.854 1.875 1.875 0 01-1.853 1.603H9.375a.975.975 0 100 1.95h.353a1.875 1.875 0 011.603 1.853 1.875 1.875 0 01-1.853 1.604H9.375a.975.975 0 100 1.95h.353a1.875 1.875 0 011.853 1.603 1.875 1.875 0 01-1.603 1.854v.024a.975.975 0 101.95 0v-.024a1.875 1.875 0 01-1.603-1.854 1.875 1.875 0 011.853-1.603h.353a.975.975 0 100-1.95h-.353a1.875 1.875 0 01-1.603-1.853 1.875 1.875 0 011.853-1.604h.353a.975.975 0 100-1.95h-.353A1.875 1.875 0 0110.976 9.3v-.025a.975.975 0 00-.976-.975zm5.25 0c.54 0 .975.435.975.975v.024a1.875 1.875 0 00-1.603 1.854 1.875 1.875 0 001.853 1.603h.353a.975.975 0 110 1.95h-.353a1.875 1.875 0 00-1.603 1.853 1.875 1.875 0 001.853 1.604h.353a.975.975 0 110 1.95h-.353a1.875 1.875 0 00-1.853 1.603 1.875 1.875 0 001.603 1.854v.024a.975.975 0 11-1.95 0v-.024a1.875 1.875 0 001.603-1.854 1.875 1.875 0 00-1.853-1.603h-.353a.975.975 0 110-1.95h.353a1.875 1.875 0 001.603-1.853 1.875 1.875 0 00-1.853-1.604h-.353a.975.975 0 110-1.95h.353A1.875 1.875 0 0016.2 9.3v-.025a.975.975 0 01.976-.975z"
+      clipRule="evenodd"
+    />
+  </svg>
+);
+
+export default SoccerBallIcon;
+
+--- END OF FILE components/icons/SoccerBallIcon.tsx ---
